@@ -685,10 +685,11 @@ jobs:
           ls -lR artifacts | head -60
 
       - name: Sign OTA payload with Ed25519 (optional OTA_SIGNING_KEY)
-        if: ${{ always() && secrets.OTA_SIGNING_KEY != '' }}
+        if: ${{ always() }}
         env:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
         run: |
+          if [ -z "$OTA_SIGNING_KEY" ]; then exit 0; fi
           if [ -f artifacts/kernel.macho ] && [ -f UniXNU-uke/scripts/sign-ota.py ]; then
             python3 -c 'import cryptography' 2>/dev/null || python3 -m pip install --quiet cryptography
             python3 UniXNU-uke/scripts/sign-ota.py sign-file \
