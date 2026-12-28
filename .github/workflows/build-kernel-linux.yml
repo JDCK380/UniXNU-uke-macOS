@@ -219,7 +219,7 @@ jobs:
           set -x
           (cd UniXNU && ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread corecrypto-2023 IOStorageFamily -D ../UniXNU-uke)
           (cd UniXNU-uke && python3 drivers/Ath12kWifi/tools/fetch-sources.py && python3 drivers/QcomIris/tools/fetch-sources.py)
-          (cd UniXNU && ./unixnu ipsw fetch -D ../UniXNU-uke)
+          (cd UniXNU && UNIXNU_TOOLCHAIN="$XNU_LINUX_PREFIX" ./unixnu ipsw fetch -D ../UniXNU-uke)
 
       - name: Stage target tree, apply Linux XNU compat patches & build 16K kernel
         run: |
@@ -231,8 +231,24 @@ jobs:
           export XCTOOLCHAIN_PREFIX="$PREFIX/XcodeDefault.xctoolchain/usr"
           export XNU_TOOLCHAIN_BIN="$CLT_PREFIX/bin $XNU_LINUX_PREFIX/bin $XCTOOLCHAIN_PREFIX/bin"
           export UNIXNU_HOST_CCTOOLS_INCLUDE="$PREFIX/cctools/include"
-          export HOST_COMPAT_CFLAGS=""
-          export HOST_COMPAT_LIBS=""
+          source "$PWD/xnu-linux-toolchain/env.sh"
+          mkdir -p "$CLT_PREFIX/libexec"
+          ln -sfn "$PREFIX/bin/host-clang" "$CLT_PREFIX/bin/xnu-host-cc"
+          ln -sfn "$PREFIX/bin/migcom" "$CLT_PREFIX/libexec/migcom"
+          sed -i 's@/usr/sbin/@/usr/bin/@g' "$PREFIX/bin/xcrun"
+          sed -i '/^exec /s/" "/" --ld-path=\/usr\/bin\/ld "/' "$PREFIX/bin/host-clang"
+          python3 - "$PREFIX/bin/iig" <<'PY'
+          import sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          s=p.read_text()
+          a=s.index("def _param_types")
+          b=s.index("    return names",a)
+          p.write_text(s[:a]+s[a:b].replace("part = part.strip()", "part = part.split('[')[0].replace('__unused','').strip()")+s[b:])
+          PY
+          for v in 22 21 20; do
+            if command -v clang-$v; then export XNU_LINUX_CLANG=clang-$v; break; fi
+          done
+          "$XNU_LINUX_CLANG" --version
           export PATH="$PREFIX/bin:$CLT_PREFIX/bin:$XCTOOLCHAIN_PREFIX/bin:$PATH"
           export LC_ALL=C
           export ZERO_AR_DATE=1
@@ -332,18 +348,7 @@ jobs:
 
           # Prelink kernelcache unless skipped
           if [ "${{ env.UKE_SKIP_PRELINK }}" != "true" ]; then
-            (cd UniXNU && ./unixnu build kernel -D ../UniXNU-uke --prelink-only || python3 - "$PWD/UniXNU" "$PWD/UniXNU-uke" <<'PY'
-          import os, sys
-          from pathlib import Path
-          unixnu, device = Path(sys.argv[1]), Path(sys.argv[2])
-          sys.path.insert(0, str(unixnu / 'scripts'))
-          from unixnu import cli, config, feeds, kernel
-          args = cli.parser().parse_args(['build', 'kernel', '-D', str(device)])
-          ctx = config.Context(args)
-          ctx.modules = feeds.resolve(ctx)
-          kernel.prelink(ctx, dict(os.environ))
-          PY
-            )
+            (cd UniXNU && ./unixnu build prelink -D ../UniXNU-uke)
           fi
 
       - name: Collect artifacts (always)
