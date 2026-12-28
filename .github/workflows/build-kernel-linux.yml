@@ -261,7 +261,7 @@ jobs:
           import gzip
           for para in gzip.open('Packages.gz','rt').read().split('\n\n'):
            d=dict(x.split(': ',1) for x in para.splitlines() if ': ' in x and not x.startswith(' '))
-           if d.get('Package') in ('libllvm22','clang-22','libclang-common-22-dev','libclang-cpp22','libclang1-22','lld-22','llvm-22'):
+           if d.get('Package') in ('libllvm22','clang-22','libclang-common-22-dev','libclang-cpp22','libclang1-22','lld-22','llvm-22','llvm-22-linker-tools'):
             print(d['Filename'],d['SHA256'],file=open('list','a'))
           PY
           while read f h;do curl -fsSL --retry 2 "$url/$f" -o "${f##*/}"; echo "$h  ${f##*/}"|sha256sum -c; dpkg-deb -x "${f##*/}" .; done < list
@@ -271,6 +271,11 @@ jobs:
           export PATH="$PWD/llvm22/usr/bin:$PATH"
           ln -sfn "$PWD/llvm22/usr/bin/llvm-objcopy-22" "$PREFIX/XcodeDefault.xctoolchain/usr/bin/llvm-objcopy"
           "$PREFIX/XcodeDefault.xctoolchain/usr/bin/llvm-objcopy" --version
+          ln -sfn "$PWD/llvm22/usr/lib/llvm-22" "$PREFIX/llvm"
+          export LIBLTO="$PWD/llvm22/usr/lib/llvm-22/lib/libLTO.so.22.1"
+          sed -i 's@echo /usr ;;@echo "$UNIXNU_TOOLCHAIN/llvm" ;;@' "$PREFIX/bin/brew"
+          sed -i '/^exec .*cctools\/bin\/nm/i if [[ "$1" == "-gUj" ]]; then exec "$PREFIX/llvm/bin/llvm-nm" "$@"; fi' "$PREFIX/bin/nm"
+          "$PREFIX/bin/ld" -v
           export XNU_LINUX_CLANG=clang-22
           sed -i 's/apple-ios17.0/apple-ios${UNIXNU_IOS_VERSION:-17.0}/g' "$PREFIX/bin/target-clang"*
           python3 - "$PREFIX/bin/iig" <<'PY'
@@ -342,6 +347,9 @@ jobs:
 
           sed -i 's/ -mno-implicit-sme / /g' "$XNU_WORK/makedefs/MakeInc.def"
           sed -i 's/^#ifdef __PTRAUTH_INTRINSICS__$/#if defined(__PTRAUTH_INTRINSICS__) || __has_feature(ptrauth_intrinsics)/' "$XNU_WORK/EXTERNAL_HEADERS/ptrauth.h"
+          HID_HEADERS="$TREE/build/native-legacy-display/hid-touch/include/IOKit"
+          mkdir -p "$HID_HEADERS"
+          ln -sfn hid "$HID_HEADERS/hidevent"
           # Stage firehose/atm private headers & libcc_kext stub into fakeroot
           mkdir -p "$FAKEROOT/usr/local/include/firehose" "$FAKEROOT/usr/local/include/atm" "$FAKEROOT/usr/local/lib/kernel"
           for h in chunk_private.h tracepoint_private.h firehose_types_private.h; do
