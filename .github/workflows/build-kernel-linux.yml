@@ -245,9 +245,42 @@ jobs:
           b=s.index("    return names",a)
           p.write_text(s[:a]+s[a:b].replace("part = part.strip()", "part = part.split('[')[0].replace('__unused','').strip()")+s[b:])
           PY
-          for v in 22 21 20; do
-            if command -v clang-$v; then export XNU_LINUX_CLANG=clang-$v; break; fi
-          done
+          (
+          set -e
+          mkdir -p llvm22
+          cd llvm22
+          url=https://apt.llvm.org/noble
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o key.asc
+          gpg --dearmor --yes -o key.gpg key.asc
+          gpg --show-keys --with-colons key.gpg |grep -i '6084F3CF814B57C1CF12EFD515CF4D18AF4F7421'
+          curl -fsSL "$url/dists/llvm-toolchain-noble-22/InRelease" -o InRelease
+          gpgv --keyring "$PWD/key.gpg" InRelease
+          curl -fsSL "$url/dists/llvm-toolchain-noble-22/main/binary-amd64/Packages.gz" -o Packages.gz
+          awk 'length($1)==64 && $3=="main/binary-amd64/Packages.gz" {print $1," Packages.gz"}' InRelease |sha256sum -c
+          python3 - <<'PY'
+          import gzip
+          for para in gzip.open('Packages.gz','rt').read().split('\n\n'):
+           d=dict(x.split(': ',1) for x in para.splitlines() if ': ' in x and not x.startswith(' '))
+           if d.get('Package') in ('libllvm22','clang-22','libclang-common-22-dev','libclang-cpp22','libclang1-22','lld-22'):
+            print(d['Filename'],d['SHA256'],file=open('list','a'))
+          PY
+          while read f h;do curl -fsSL --retry 2 "$url/$f" -o "${f##*/}"; echo "$h  ${f##*/}"|sha256sum -c; dpkg-deb -x "${f##*/}" .; done < list
+          LD_LIBRARY_PATH="$PWD/usr/lib/x86_64-linux-gnu" usr/bin/clang-22 --version
+          )
+          export LD_LIBRARY_PATH="$PWD/llvm22/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+          export PATH="$PWD/llvm22/usr/bin:$PATH"
+          export XNU_LINUX_CLANG=clang-22
+          sed -i 's/apple-ios17.0/apple-ios${UNIXNU_IOS_VERSION:-17.0}/g' "$PREFIX/bin/target-clang"*
+          python3 - "$PREFIX/bin/iig" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          s=p.read_text()
+          pos=s.rindex("    return ''.join(out)",0,s.index('def _class_forwarders'))
+          p.write_text(s[:pos]+"""    if stem == "TestDextRematch":
+                  return ''.join(out).replace('<DriverKit/TestDextRematch.h>', '"Tests/TestServices/TestDextRematchKernel.h"')
+          """+s[pos:])
+          PY
           "$XNU_LINUX_CLANG" --version
           export PATH="$PREFIX/bin:$CLT_PREFIX/bin:$XCTOOLCHAIN_PREFIX/bin:$PATH"
           export LC_ALL=C
@@ -305,6 +338,8 @@ jobs:
             fi
           done
 
+          sed -i 's/ -mno-implicit-sme / /g' "$XNU_WORK/makedefs/MakeInc.def"
+          sed -i 's/^#ifdef __PTRAUTH_INTRINSICS__$/#if defined(__PTRAUTH_INTRINSICS__) || __has_feature(ptrauth_intrinsics)/' "$XNU_WORK/EXTERNAL_HEADERS/ptrauth.h"
           # Stage firehose/atm private headers & libcc_kext stub into fakeroot
           mkdir -p "$FAKEROOT/usr/local/include/firehose" "$FAKEROOT/usr/local/include/atm" "$FAKEROOT/usr/local/lib/kernel"
           for h in chunk_private.h tracepoint_private.h firehose_types_private.h; do
