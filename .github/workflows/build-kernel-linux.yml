@@ -63,7 +63,7 @@ jobs:
 
   kernel-linux:
     needs: prepare-firmware
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
 
     steps:
@@ -138,20 +138,7 @@ jobs:
             mtools device-tree-compiler unifdef tcsh python3-yaml zlib1g-dev libbz2-dev
           clang --version
           ld.lld --version
-          # Ubuntu 24.04 ships no libdispatch-dev apt package; build swift-corelibs-libdispatch into /usr/local
-          if ! ldconfig -p | grep -q libdispatch; then
-            git clone -q --depth 1 --branch release/6.0 https://github.com/swiftlang/swift-corelibs-libdispatch.git /tmp/libdispatch
-            cmake -S /tmp/libdispatch -B /tmp/libdispatch-build -G Ninja \
-              -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-              -DCMAKE_C_FLAGS="-Wno-error" -DCMAKE_CXX_FLAGS="-Wno-error" \
-              -DCMAKE_BUILD_TYPE=Release -DENABLE_SWIFT=OFF -DBUILD_TESTING=OFF \
-              -DCMAKE_INSTALL_PREFIX=/usr/local
-            ninja -C /tmp/libdispatch-build
-            sudo ninja -C /tmp/libdispatch-build install
-            sudo ldconfig
-            rm -rf /tmp/libdispatch /tmp/libdispatch-build
-          fi
-          ldconfig -p | grep libdispatch
+          # bootstrap.sh builds libdispatch and BlocksRuntime in the toolchain prefix.
 
       - name: Restore or build xnu-linux-toolchain prefix (cached)
         id: tc-cache
